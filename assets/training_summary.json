@@ -1,0 +1,10 @@
+{
+  "agent": "DQN",
+  "episodes": 900,
+  "steps": 32,
+  "seed": 7,
+  "first_50_avg_reward": 15.505200000000004,
+  "last_50_avg_reward": 25.351399999999998,
+  "best_episode_reward": 50.01999999999999,
+  "loss_updates": 28737
+}

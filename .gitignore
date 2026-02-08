@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+venv/
+.DS_Store
+*.egg-info/
+outputs/
+.cache/
+
+# Generated training/evaluation files not needed for the HF Space
+assets/loss_curve.npy
+assets/reward_curve.png
+assets/recurrent_loss_curve.png
+assets/recurrent_reward_curve.png
+examples/example_c_calm.wav
+models/recurrent_dqn_melody_agent.pt
