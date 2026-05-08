@@ -1,5 +1,7 @@
 # MelodyAgent
 
+**Live Demo:** https://huggingface.co/spaces/MWill727/MelodyAgent
+
 MelodyAgent is an example of a reinforcement learning system that produces short symbolic melodies. The system generates a melody incrementally, making a decision about which next note or pause to play, and the environment evaluates the decision according to musical theory rules such as key suitability, melodic motion, repetition, and phrase completion.
 
 To make the reinforcement learning process clearer and computationally lighter, I chose to use symbolic music rather than pure audio representations. The application outputs MIDI data and also renders a basic piano WAV preview, thus allowing for immediate playback of the generated melody within a web browser without the need for extensive soundfont or audio models.
