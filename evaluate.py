@@ -7,23 +7,31 @@ import csv
 import json
 from collections import defaultdict
 from pathlib import Path
-from statistics import mean, stdev
-from typing import Dict, List
+from statistics import stdev
+from typing import TYPE_CHECKING
 
-import torch
+from melody_agent import GREEDY_TEMPERATURE
 from melody_agent.metrics import average_metric_rows, melody_metrics
 from melody_agent.music_theory import KEY_ROOTS, MOODS
-from melody_agent.policy import MelodyPolicyRunner
-from melody_agent.visualization import plot_agent_comparison, plot_metric_comparison
+
+if TYPE_CHECKING:
+    from melody_agent.policy import MelodyPolicyRunner
 
 DEFAULT_AGENTS = [
     "Trained DQN policy",
-    "Experimental recurrent DQN policy",
     "Scale-walk baseline",
     "Chord-tone baseline",
     "Motif baseline",
     "Random baseline",
 ]
+
+
+RECURRENT_AGENT = "Experimental recurrent DQN policy"
+
+
+def check_source(agent: str, source: str) -> None:
+    if agent != source:
+        raise ValueError(f"Requested {agent}, got {source}. Check the model checkpoint before evaluating.")
 
 
 def evaluate_one_agent(
@@ -37,6 +45,12 @@ def evaluate_one_agent(
 ) -> list[dict[str, float | str]]:
     """Run one agent across several key/mood settings and return raw metric rows."""
     rows: list[dict[str, float | str]] = []
+    if episodes < 1:
+        raise ValueError("episodes must be positive")
+    # Greedy decoding ignores the seed. Repeating each setting would inflate the sample count.
+    learned = agent_type in {"Trained DQN policy", RECURRENT_AGENT}
+    if learned and temperature <= GREEDY_TEMPERATURE:
+        episodes = 1
     for key in keys:
         for mood in moods:
             for episode in range(episodes):
@@ -49,6 +63,7 @@ def evaluate_one_agent(
                     temperature=temperature,
                     seed=seed,
                 )
+                check_source(agent_type, source)
                 metrics = melody_metrics(notes, trace, key=key, mood=mood)
                 rows.append({"agent": agent_type, "source": source, "key": key, "mood": mood, "episode": float(episode), **metrics})
     return rows
@@ -61,6 +76,7 @@ def summarize_rows(rows: list[dict[str, float | str]]) -> list[dict[str, float |
 
     for row in rows:
         agent = str(row["agent"])
+        check_source(agent, str(row["source"]))
         numeric = {key: float(value) for key, value in row.items() if isinstance(value, (int, float)) and key != "episode"}
         grouped[agent].append(numeric)
         rewards[agent].append(float(row["total_reward"]))
@@ -108,13 +124,17 @@ def write_csv(path: Path, rows: list[dict[str, float | str]]) -> None:
 
 def main() -> None:
     """Run the evaluation and save CSV, JSON, and chart outputs."""
+    import torch
+    from melody_agent.policy import MelodyPolicyRunner
+    from melody_agent.visualization import plot_agent_comparison, plot_metric_comparison
+
     parser = argparse.ArgumentParser(description="Evaluate MelodyAgent policies and baselines.")
-    parser.add_argument("--episodes", type=int, default=12, help="Episodes per key/mood pair.")
+    parser.add_argument("--episodes", type=int, default=12, help="Episodes per key/mood pair. Greedy models run once.")
     parser.add_argument("--steps", type=int, default=32)
-    parser.add_argument("--temperature", type=float, default=0.03, help="Use low temperature for cleaner evaluation.")
-    parser.add_argument("--keys", nargs="*", default=["C", "D", "F", "G", "A"], choices=list(KEY_ROOTS.keys()))
-    parser.add_argument("--moods", nargs="*", default=list(MOODS.keys()), choices=list(MOODS.keys()))
-    parser.add_argument("--agents", nargs="*", default=DEFAULT_AGENTS)
+    parser.add_argument("--temperature", type=float, default=GREEDY_TEMPERATURE, help="Sampling temperature for learned policies.")
+    parser.add_argument("--keys", nargs="+", default=["C", "D", "F", "G", "A"], choices=list(KEY_ROOTS.keys()))
+    parser.add_argument("--moods", nargs="+", default=list(MOODS.keys()), choices=list(MOODS.keys()))
+    parser.add_argument("--agents", nargs="+", choices=[*DEFAULT_AGENTS, RECURRENT_AGENT], default=DEFAULT_AGENTS)
     parser.add_argument("--output-dir", type=str, default="results")
     parser.add_argument("--asset-dir", type=str, default="assets")
     parser.add_argument("--threads", type=int, default=1, help="CPU threads to use for model inference.")
@@ -135,7 +155,11 @@ def main() -> None:
 
     payload = {
         "settings": {
-            "episodes_per_key_mood": args.episodes,
+            "requested_episodes_per_key_mood": args.episodes,
+            "episodes_per_key_mood_by_agent": {
+                row["agent"]: int(row["episodes"]) // (len(args.keys) * len(args.moods))
+                for row in summary_rows
+            },
             "steps": args.steps,
             "keys": args.keys,
             "moods": args.moods,
@@ -164,7 +188,7 @@ def main() -> None:
             f"repeat_run={float(row.get('avg_longest_same_note_run', 0.0)):.2f} "
             f"resolved={float(row['avg_resolved_ending']):.2f}"
         )
-    print("\nSaved results/evaluation_summary.csv, results/evaluation_raw.csv, and comparison charts in assets/.")
+    print(f"\nSaved evaluation CSVs in {output_dir} and summary JSON and charts in {asset_dir}.")
 
 
 if __name__ == "__main__":

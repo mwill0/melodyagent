@@ -98,6 +98,8 @@ def _render_melody_outputs(
         seed=safe_seed,
     )
 
+    if source != agent_type:
+        raise gr.Error(f"{agent_type} is unavailable. Check the model checkpoint or choose a baseline.")
     summary = summarize_reward_trace(trace)
     reward_notes = friendly_reward_notes(summary)
     metrics = melody_metrics(notes, trace, key=key, mood=mood)
@@ -187,12 +189,7 @@ def compare_trained_vs_random(
     temperature: float,
     seed: int,
 ) -> Tuple[str, str, str, str, str, str, str, str, str, str, str]:
-    """Generate a trained melody and a random melody with the same settings.
-
-    This is the fastest way to show what reinforcement learning changed. The
-    trained policy and random baseline use the same key, mood, length, and seed,
-    so the comparison is about policy quality instead of interface settings.
-    """
+    """Compare the adjusted DQN and random baseline with matching inputs."""
     safe_seed = int(seed) if seed is not None else 7
     trained = _render_melody_outputs(
         key=key,
@@ -222,7 +219,7 @@ def compare_trained_vs_random(
 
     overview = f"""### Trained DQN vs Random baseline
 
-This tab uses the same key, mood, melody length, and seed for both agents. The random agent picks notes without using the learned policy, while the DQN uses the reward-trained policy plus the same anti-repetition guard used in the generator.
+Both agents use the same key, mood, length and initial seed. The DQN uses music rules to adjust its scores and ranks multiple candidates when sampling. The random baseline draws once.
 
 | Comparison | Value |
 |---|---:|
@@ -231,9 +228,7 @@ This tab uses the same key, mood, melody length, and seed for both agents. The r
 | Reward gap | {reward_gap:.2f} |
 | Trained longest repeat | {int(trained_metrics["longest_same_note_run"])} |
 | Random longest repeat | {int(random_metrics["longest_same_note_run"])} |
-| Large-jump rate improvement | {jump_gap:.2f} |
-
-Use the two audio players below to hear the difference directly. This project focuses on reinforcement learning behavior rather than studio-quality music production. The comparison shows that the trained policy produces more stable, key-aware melodies than random note selection.
+| Large-jump rate difference (random minus DQN) | {jump_gap:.2f} |
 """
 
     return (
@@ -294,28 +289,25 @@ def format_experiment_summary() -> str:
         return "Run `python evaluate.py` to create the evaluation summary."
 
     payload = json.loads(path.read_text())
-    rows = [
-        row for row in payload.get("summary", [])
-        if row.get("agent") != "Experimental recurrent DQN policy"
-    ]
+    rows = payload.get("summary", [])
+    if "episodes_per_key_mood_by_agent" not in payload.get("settings", {}):
+        # Earlier results assigned fallback scores to missing checkpoints.
+        return "These results predate source checks. Run `python evaluate.py` to refresh them."
     lines = [
         "### Model evaluation results",
         "",
-        (
-            "This table compares the trained DQN policy against random and rule-based baselines "
-            "across multiple key and mood settings. The metrics track average reward, in-key rate, "
-            "large-jump rate, repeated-note runs, and whether the melody resolves on a stable ending."
-        ),
+        "Reward measures agreement with the scoring rules. The DQN also uses hand-written "
+        "rules during decoding. Greedy policies run once per key and mood.",
         "",
-        "| Agent | Avg reward | In-key rate | Large-jump rate | Avg longest repeat | Resolved endings |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Agent | Episodes | Avg reward | In-key rate | Large-jump rate | Avg longest repeat | Resolved endings |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
 
     for row in rows:
         repeat_value = row.get("avg_longest_same_note_run")
         repeat_text = f"{float(repeat_value):.2f}" if repeat_value is not None else "N/A"
         lines.append(
-            f"| {row['agent']} | "
+            f"| {row['agent']} | {int(row['episodes'])} | "
             f"{float(row['avg_total_reward']):.2f} | "
             f"{float(row['avg_in_key_rate']):.2f} | "
             f"{float(row['avg_large_jump_rate']):.2f} | "
@@ -323,16 +315,6 @@ def format_experiment_summary() -> str:
             f"{float(row['avg_resolved_ending']):.2f} |"
         )
 
-    lines.extend(
-        [
-            "",
-            (
-                "The trained DQN had the highest average reward while staying in key, avoiding "
-                "repeated-note runs, and resolving most melodies. The rule-based baselines are "
-                "included as stronger comparisons than random note selection."
-            ),
-        ]
-    )
     return "\n".join(lines)
 
 

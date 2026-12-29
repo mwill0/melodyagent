@@ -8,6 +8,7 @@ from typing import List, Tuple
 import numpy as np
 import torch
 
+from . import GREEDY_TEMPERATURE
 from .baselines import BASELINE_GENERATORS, rule_baseline
 from .env import MelodyEnv
 from .metrics import melody_metrics
@@ -101,6 +102,8 @@ class MelodyPolicyRunner:
         """
         base_seed = 7 if seed is None else int(seed)
         candidate_count = 8 if steps <= 32 else 6
+        if temperature <= GREEDY_TEMPERATURE:
+            candidate_count = 1
         best_notes: List[int | None] | None = None
         best_trace: List[dict] | None = None
         best_score = -1_000_000.0
@@ -261,7 +264,7 @@ def _adjust_q_values_for_context(q_values: np.ndarray, env: MelodyEnv) -> np.nda
 def _sample_from_q_values(q_values: np.ndarray, temperature: float, rng: np.random.Generator) -> int:
     """Sample from Q-values when temperature is high, otherwise choose the best action."""
     temperature = max(0.01, float(temperature))
-    if temperature <= 0.03:
+    if temperature <= GREEDY_TEMPERATURE:
         return int(np.argmax(q_values))
 
     shifted = q_values - np.max(q_values)
